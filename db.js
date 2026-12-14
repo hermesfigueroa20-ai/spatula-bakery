@@ -140,19 +140,14 @@ window.loadSampleDemoData = () => showToast('Los datos de prueba están desactiv
 const salirOriginal = logoutUser;
 window.logoutUser = async () => { await cola; await sb.auth.signOut(); snap = null; document.getElementById('btn-editar')?.remove(); salirOriginal(); };
 
-window.saveCredentialsSettings = async ev => {
-  ev.preventDefault();
-  for (const rol of Object.keys(ROLE_VIEWS)) {
-    const clave = document.getElementById('cfg-pin-' + rol)?.value.trim();
-    if (!clave) continue;
-    const { error } = await sb.rpc('cambiar_clave', { p_rol:rol, p_clave:clave });
-    if (error) return showToast(error.message, 'error');
-  }
-  closeModal(); showToast('Contraseñas actualizadas.', 'success');
+window.updateRolePin = async (rol, clave) => {
+  if (clave.trim().length < 8) return showToast('La contraseña debe tener al menos 8 caracteres.', 'error');
+  const { error } = await sb.rpc('cambiar_clave', { p_rol:rol, p_clave:clave.trim() });
+  showToast(error ? error.message : 'Contraseña actualizada.', error ? 'error' : 'success');
 };
 
 // Confirmación antes de eliminar
-['removeGastoRow','removeConsumoRow','removeTicketCierre','deleteMermaRecord','deleteReclamoRecord','deleteTallerMermaRecord','deleteTallerProduct','deleteAdminRecord','removeCollaboratorItem'].forEach(nombre => {
+['removeGastoRow','removeConsumoRow','removeTicketCierre','deleteMermaRecord','deleteReclamoRecord','deleteTallerMermaRecord','deleteTallerProduct','removeCollaborator','deleteCollaboratorFromModal'].forEach(nombre => {
   const f = window[nombre];
   if (f && !f.toString().includes('confirm(')) window[nombre] = (...a) => { if (confirm('¿Eliminar este registro?')) f(...a); };
 });
@@ -166,7 +161,7 @@ function abrirEditor() {
   openModal(`<div class="p-4 space-y-3 max-h-[80vh] overflow-auto text-xs"><div class="flex justify-between"><b>Modificar / eliminar registros</b><button onclick="closeModal();renderApp()">✕ Cerrar</button></div>` +
     claves.map(k => `<h4 class="font-bold">${LISTAS[k][0]}</h4>` + (lista(k).map((m, i) => `<div class="flex flex-wrap gap-1 border-b pb-2">` +
       LISTAS[k][1].map(c => `<input class="border rounded p-1" title="${c}" type="${c === 'date' ? 'date' : typeof m[c] === 'number' ? 'number' : 'text'}" value="${escapeHTML(String(m[c] ?? ''))}" onchange="editarRegistro('${k}',${i},'${c}',this.value)">`).join('') +
-      `<button class="text-rose-700 font-bold" onclick="borrarRegistro('${k}',${i})">Eliminar</button></div>`).join('') || '<p>Sin registros.</p>')).join('') + '</div>');
+      `<button class="text-rose-700 font-bold" onclick="borrarRegistro('${k}',${i})">Eliminar</button></div>`).join('') || '<p>Sin registros.</p>')).join('') + (rol === 'admin' ? htmlCierres() : '') + '</div>');
 }
 window.editarRegistro = (k, i, c, v) => {
   const m = lista(k)[i], numerico = typeof m[c] === 'number';
@@ -174,6 +169,9 @@ window.editarRegistro = (k, i, c, v) => {
   m[c] = numerico ? Number(v) : v; saveDB();
 };
 window.borrarRegistro = (k, i) => { if (confirm('¿Eliminar este registro?')) { lista(k).splice(i, 1); saveDB(); abrirEditor(); } };
+const htmlCierres = () => '<h4 class="font-bold">Cierres de caja</h4>' + (SEDES.flatMap(([s, S]) => Object.keys(appState.db.closings[s]).sort().reverse().map(f =>
+  `<div class="flex justify-between border-b pb-1"><span>${S} · ${f}</span><button class="text-rose-700 font-bold" onclick="borrarCierre('${s}','${f}')">Eliminar</button></div>`)).join('') || '<p>Sin registros.</p>');
+window.borrarCierre = (sede, fecha) => { if (confirm('¿Eliminar el cierre completo de ' + sede + ' del ' + fecha + '?')) { delete appState.db.closings[sede][fecha]; appState.drafts[sede] = null; saveDB(); abrirEditor(); } };
 function botonEditar() {
   if (document.getElementById('btn-editar')) return;
   const b = Object.assign(document.createElement('button'), { id:'btn-editar', textContent:'✎ Editar registros', onclick:abrirEditor, className:'no-print fixed bottom-4 right-4 z-40 bg-stone-900 text-white text-xs font-bold rounded-full px-4 py-3 shadow-lg' });
