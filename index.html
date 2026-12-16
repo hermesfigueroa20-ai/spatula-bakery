@@ -2,7 +2,8 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#351B3A">
   <title>Spatula Bakery Coffee | Sistema de Cuadre de Caja, Ventas &amp; Taller</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -140,8 +141,30 @@
       }
     }
   </style>
+<style>
+@media (max-width:1023px){
+  #sidebar-nav-area{display:none}
+  #left-sidebar{flex-direction:row;align-items:center;justify-content:space-between;position:sticky;top:0}
+  #left-sidebar>div:first-child{padding:6px 10px;flex:1 1 auto;min-width:0}
+  #left-sidebar svg{max-width:120px}
+  #left-sidebar svg+div{display:none}
+  #left-sidebar>div:first-child>div>div{padding:6px 10px}
+  #sidebar-footer-area{padding:6px 10px;border:0;flex:0 0 auto}
+  #sidebar-footer-area>div{display:flex;gap:6px;align-items:center}
+  #sidebar-footer-area button{width:auto;padding:8px 10px}
+  #sidebar-footer-area button span{display:none}
+  #sidebar-footer-area .animate-pulse{display:none}
+  #mobile-nav{display:flex}
+  #app-view table{font-size:11px}
+}
+#mobile-nav{display:none;position:fixed;left:0;right:0;bottom:0;z-index:40;background:#351B3A;border-top:1px solid #4b2a52;overflow-x:auto;padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+@media (min-width:1024px){#mobile-nav{display:none!important}}
+#mobile-nav button{flex:1 0 auto;min-width:68px;padding:6px 8px;border-radius:12px;color:#e8d4ee;font-size:10px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:2px}
+#mobile-nav button.on{background:#7a3f86;color:#fff}
+#mobile-nav i{font-size:18px}
+</style>
 </head>
-<body class="min-h-screen flex flex-col lg:flex-row antialiased selection:bg-spatula-200 selection:text-spatula-950">
+<body class="min-h-screen flex flex-col lg:flex-row pb-20 lg:pb-0 antialiased selection:bg-spatula-200 selection:text-spatula-950">
 
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none no-print"></div>
@@ -231,8 +254,8 @@
       abtao: ['abtao', 'mermas'],
       portales: ['portales', 'mermas'],
       taller: ['taller'],
-      supervisor: ['abtao', 'portales', 'taller', 'mermas', 'consumos'],
-      admin: ['admin', 'abtao', 'portales', 'taller', 'mermas', 'consumos']
+      supervisor: ['abtao', 'portales', 'taller', 'mermas', 'consumos', 'tickets'],
+      admin: ['admin', 'abtao', 'portales', 'taller', 'mermas', 'consumos', 'tickets']
     };
 
     const DENOMINATIONS = [
@@ -665,6 +688,7 @@
         abtao: { label: 'Caja Abtao', sub: 'Cuadre Diario Sede Abtao', icon: 'fa-store' },
         portales: { label: 'Caja Portales', sub: 'Cuadre Diario Portales', icon: 'fa-shop' },
         taller: { label: 'Taller', sub: 'Plan Producción 7:00 AM', icon: 'fa-bread-slice' },
+        tickets: { label: 'Transacciones y Ticket', sub: 'Ticket Promedio por Sede', icon: 'fa-receipt' },
         consumos: { label: 'Consumo Colaboradores', sub: 'Resumen y Detalle', icon: 'fa-user-clock' },
         mermas: { label: 'Mermas y Reclamos', sub: 'Descartes, Incidencias y Vales', icon: 'fa-triangle-exclamation' }
       };
@@ -714,8 +738,17 @@
     // =========================================================================
     // MAIN APP ROUTER
     // =========================================================================
+    function renderMobileNav() {
+      let nav = document.getElementById('mobile-nav');
+      if (!nav) { nav = document.createElement('nav'); nav.id = 'mobile-nav'; nav.className = 'no-print'; document.body.appendChild(nav); }
+      const meta = { admin: ['Ventas', 'fa-chart-line'], abtao: ['Abtao', 'fa-store'], portales: ['Portales', 'fa-shop'], taller: ['Taller', 'fa-bread-slice'], tickets: ['Tickets', 'fa-receipt'], consumos: ['Consumos', 'fa-user-clock'], mermas: ['Mermas', 'fa-triangle-exclamation'] };
+      const permitidas = appState.currentRole ? (ROLE_VIEWS[appState.currentRole] || []) : [];
+      nav.style.visibility = permitidas.length ? 'visible' : 'hidden';
+      nav.innerHTML = permitidas.map(v => `<button onclick="switchAuthorizedView('${v}')" class="${appState.activeView === v ? 'on' : ''}"><i class="fa-solid ${meta[v][1]}"></i><span>${meta[v][0]}</span></button>`).join('');
+    }
     function renderApp() {
       renderSidebarNav();
+      renderMobileNav();
       const container = document.getElementById('app-view');
       if (!container) return;
 
@@ -732,6 +765,8 @@
         setTimeout(() => renderAdminCharts(), 50);
       } else if (view === 'taller') {
         container.innerHTML = renderTallerView();
+      } else if (view === 'tickets') {
+        container.innerHTML = renderTicketsView();
       } else if (view === 'consumos') {
         container.innerHTML = renderConsumosView();
       } else if (view === 'mermas') {
@@ -1592,11 +1627,16 @@
         const fechaMatch = text.match(/Fecha:\s*(\d{2}-\d{2}-\d{4})/i);
         const fechaCierre = detectedDateISO || (fechaMatch ? fechaMatch[1].split('-').reverse().join('-') : appState.selectedDate[branch]);
 
-        const docMatches = [...text.matchAll(/\b((?:NV|B|F)\d{2}-\d+)\b/g)];
+        const docMatches = [...text.matchAll(/\b((?:NV|B|F)\d{2,3}-\d+)\b/g)];
+        if (docMatches.length === 0) {
+          showToast('Este PDF no parece un Ticket de Cierre (no tiene comprobantes). Si es el Kardex, cárgalo en el cuadro "Kardex".', 'error');
+          event.target.value = '';
+          return;
+        }
         const uniqueDocs = new Set(docMatches.map(m => m[1]));
 
         const anuladosSection = text.split(/Documentos Anulados/i)[1]?.split(/Documentos Canjeados|Resumen/i)[0] || '';
-        const anuladosMatches = [...anuladosSection.matchAll(/\b((?:NV|B|F)\d{2}-\d+)\b[^\d]*(\d{2}-\d{2}-\d{4})?[^\d]*S\/\s*([\d,]+\.\d{2})/g)];
+        const anuladosMatches = [...anuladosSection.matchAll(/\b((?:NV|B|F)\d{2,3}-\d+)\b[^\d]*(\d{2}-\d{2}-\d{4})?[^\d]*S\/\s*([\d,]+\.\d{2})/g)];
         const documentosAnulados = anuladosMatches.map(m => ({
           numDoc: m[1],
           fecha: m[2] || '',
@@ -1604,6 +1644,10 @@
         }));
 
         const totalComprobantesValidos = Math.max(1, uniqueDocs.size - documentosAnulados.length);
+        const anuladosNums = new Set(documentosAnulados.map(d => d.numDoc));
+        const docsValidos = [...uniqueDocs].filter(d => !anuladosNums.has(d));
+        const numeroNV = docsValidos.filter(d => d.startsWith('NV')).length;
+        const numeroSunat = docsValidos.length - numeroNV;
 
         const yape = parseAmountAfterLabel(text, /Yape\s+S\/\s*([\d,]+\.\d{2})/i);
         const visa = parseAmountAfterLabel(text, /Visa\s+S\/\s*([\d,]+\.\d{2})/i);
@@ -1655,6 +1699,8 @@
           efectivoSistema: efectivo,
           montoInicialSistema: montoInicial,
           totalComprobantesValidos,
+          numeroNV,
+          numeroSunat,
           ticketPromedio,
           comprobantesSunat,
           comprobantesInternos,
@@ -1769,6 +1815,12 @@
       try {
         showToast(`Procesando Ticket de Kardex (${branch.toUpperCase()})...`, 'info');
         const { detectedDateISO, items } = await extractItemsFromKardexFile(file);
+        const pareceTicket = items.length > 0 && items.filter(i => /^(NV|B|F)\d{2,3}-\d+/i.test(String(i.producto || '').trim())).length > items.length / 2;
+        if (pareceTicket) {
+          showToast('Ese archivo es un TICKET DE CIERRE, no un Kardex. Cárgalo en el cuadro "Ticket de Cierre".', 'error');
+          event.target.value = '';
+          return;
+        }
 
         const defaultDate = sourceContext === 'taller'
           ? appState.tallerUI.kardexDate
@@ -4171,6 +4223,78 @@
         ${sub === 'auditoria' ? renderAdminAuditoriaTab() : ''}
         ${sub === 'personal' ? renderAdminPersonalTab() : ''}
       `;
+    }
+
+    // ===== Transacciones y ticket promedio (ticket de cierre que sube cada cajero): día / semana / mes, por sede o consolidado =====
+    const MESES_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+    function periodoDe(date, periodo) {
+      if (periodo === 'dia') return { key: date, label: date.split('-').reverse().join('/') };
+      if (periodo === 'mes') { const [y, m] = date.split('-'); return { key: y + '-' + m, label: MESES_ES[+m - 1] + ' ' + y }; }
+      const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const f = x => String(x.getDate()).padStart(2, '0') + '/' + String(x.getMonth() + 1).padStart(2, '0');
+      const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      const fin = new Date(d); fin.setDate(fin.getDate() + 6);
+      return { key: iso, label: 'Semana ' + f(d) + ' al ' + f(fin) };
+    }
+    function renderTicketsView() {
+      const u = appState.ticketsUI || (appState.ticketsUI = { periodo: 'dia', sede: '' });
+      const { month, startDate, endDate } = appState.adminFilter;
+      const sedes = u.sede ? [u.sede] : ['abtao', 'portales'];
+      const fechas = [...new Set(['abtao', 'portales'].flatMap(x => Object.keys(appState.db.closings[x] || {})))].sort().filter(d =>
+        (!startDate || d >= startDate) && (!endDate || d <= endDate) && (startDate || endDate || u.periodo === 'mes' || !month || d.startsWith(month)));
+      const grupos = {};
+      fechas.forEach(date => {
+        const p = periodoDe(date, u.periodo), g = grupos[p.key] || (grupos[p.key] = { label: p.label });
+        sedes.forEach(sede => {
+          const t = appState.db.closings[sede]?.[date]?.ticketCierre; if (!t) return;
+          const x = g[sede] || (g[sede] = { n: 0, ventas: 0, dias: 0 });
+          x.n += parseInt(t.totalComprobantesValidos) || 0; x.nv = (x.nv || 0) + (parseInt(t.numeroNV) || 0); x.sunat = (x.sunat || 0) + (parseInt(t.numeroSunat) || 0); x.ventas = round2(x.ventas + (parseFloat(t.totalVentasSistema) || 0)); x.dias++;
+        });
+      });
+      const filas = Object.entries(grupos).sort((a, b) => b[0].localeCompare(a[0])).map(([, g]) => g);
+      const suma = sede => filas.reduce((a, g) => g[sede] ? { n: a.n + g[sede].n, nv: a.nv + (g[sede].nv || 0), sunat: a.sunat + (g[sede].sunat || 0), ventas: round2(a.ventas + g[sede].ventas) } : a, { n: 0, nv: 0, sunat: 0, ventas: 0 });
+      const S = { abtao: suma('abtao'), portales: suma('portales') };
+      const T = { n: S.abtao.n + S.portales.n, nv: S.abtao.nv + S.portales.nv, sunat: S.abtao.sunat + S.portales.sunat, ventas: round2(S.abtao.ventas + S.portales.ventas) };
+      const prom = x => x && x.n > 0 ? formatMoney(round2(x.ventas / x.n)) : '—';
+      const NOM = { abtao: 'Abtao', portales: 'Portales' };
+      const inp = 'px-3 py-1.5 rounded-xl border border-stone-300 font-semibold text-stone-800';
+      const seg = (campo, val, txt) => `<button onclick="appState.ticketsUI.${campo} = '${val}'; renderApp();" class="px-3 py-2 rounded-xl text-xs font-bold ${u[campo] === val ? 'bg-spatula-700 text-white' : 'bg-spatula-50 text-spatula-900 hover:bg-spatula-100'}">${txt}</button>`;
+      const card = (t, v, sub) => `<div class="bg-white p-4 rounded-2xl border border-spatula-200 shadow-2xs"><span class="text-[11px] font-bold uppercase text-stone-400">${t}</span><div class="font-display font-extrabold text-xl sm:text-2xl text-spatula-950 mt-1">${v}</div><div class="mt-1.5 text-[11px] text-stone-500">${sub}</div></div>`;
+      const sub3 = f => u.sede ? '' : `Abtao: <strong>${f(S.abtao)}</strong> • Portales: <strong>${f(S.portales)}</strong>`;
+      const bloque = x => x ? `<td class="py-2 px-3 text-center">${x.n}</td><td class="py-2 px-3 text-right">${formatMoney(x.ventas)}</td><td class="py-2 px-3 text-right font-bold text-spatula-800">${prom(x)}</td>` : '<td colspan="3" class="py-2 px-3 text-center text-stone-400">Sin ticket</td>';
+      const cab = t => `<th class="py-2.5 px-3 text-center" colspan="3">${t}</th>`, sub3h = '<th class="py-1.5 px-3 text-center">Trans.</th><th class="py-1.5 px-3 text-right">Ventas</th><th class="py-1.5 px-3 text-right">Ticket prom.</th>';
+      const consolidado = !u.sede;
+      return `
+        <div class="bg-white rounded-2xl shadow-sm border border-spatula-200 p-4 sm:p-5 mb-6 space-y-4">
+          <div class="flex flex-wrap gap-4">
+            <div><span class="block text-[11px] font-semibold text-stone-500 mb-1">Acumulado</span><div class="flex flex-wrap gap-1.5">${seg('periodo', 'dia', 'Diario')}${seg('periodo', 'semana', 'Semanal')}${seg('periodo', 'mes', 'Mensual')}</div></div>
+            <div><span class="block text-[11px] font-semibold text-stone-500 mb-1">Sede</span><div class="flex flex-wrap gap-1.5">${seg('sede', '', 'Consolidado')}${seg('sede', 'abtao', 'Abtao')}${seg('sede', 'portales', 'Portales')}</div></div>
+          </div>
+          <div class="flex flex-wrap items-end gap-3 text-xs">
+            ${u.periodo === 'mes' ? '' : `<div><label class="block font-semibold text-stone-500 mb-1">Mes</label><input type="month" value="${month}" onchange="appState.adminFilter.month = this.value; appState.adminFilter.startDate=''; appState.adminFilter.endDate=''; renderApp();" class="${inp}" /></div>`}
+            <div><label class="block font-semibold text-stone-500 mb-1">Desde</label><input type="date" value="${startDate}" onchange="appState.adminFilter.startDate = this.value; renderApp();" class="${inp}" /></div>
+            <div><label class="block font-semibold text-stone-500 mb-1">Hasta</label><input type="date" value="${endDate}" onchange="appState.adminFilter.endDate = this.value; renderApp();" class="${inp}" /></div>
+            <button onclick="appState.adminFilter = { month: '', startDate: '', endDate: '' }; renderApp();" class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold">Todo el histórico</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          ${card('Transacciones' + (u.sede ? ' · ' + NOM[u.sede] : ''), T.n.toLocaleString('es-PE'), sub3(x => x.n))}
+          ${card('Notas de venta (NV)', T.nv.toLocaleString('es-PE'), `Boletas y facturas SUNAT: <strong>${T.sunat}</strong>` + (u.sede ? '' : `<br>NV Abtao: <strong>${S.abtao.nv}</strong> • Portales: <strong>${S.portales.nv}</strong>`))}
+          ${card('Ticket promedio' + (u.sede ? ' · ' + NOM[u.sede] : ''), prom(T), sub3(prom))}
+          ${card('Ventas según ticket POS', formatMoney(T.ventas), sub3(x => formatMoney(x.ventas)))}
+        </div>
+        <div class="bg-white rounded-2xl border border-spatula-200 p-5 shadow-2xs">
+          <h3 class="font-display font-bold text-base text-spatula-950 mb-1">${{ dia: 'Detalle diario', semana: 'Acumulado semanal (lunes a domingo)', mes: 'Acumulado mensual' }[u.periodo]}</h3>
+          <p class="text-xs text-stone-500 mb-4">Calculado con el ticket de cierre del sistema que sube cada cajero. Ticket promedio = ventas del ticket ÷ comprobantes válidos.</p>
+          <div class="overflow-x-auto max-h-[32rem] overflow-y-auto"><table class="w-full text-left border-collapse text-xs">
+            <thead class="sticky top-0 bg-spatula-100 text-spatula-950 uppercase font-bold"><tr><th class="py-2.5 px-3" rowspan="2">Período</th>${sedes.map(x => cab(NOM[x])).join('')}${consolidado ? cab('Consolidado') : ''}</tr><tr>${sedes.map(() => sub3h).join('')}${consolidado ? sub3h : ''}</tr></thead>
+            <tbody class="divide-y divide-stone-100">
+              ${filas.length === 0 ? `<tr><td colspan="10" class="py-6 text-center text-stone-400">No hay cierres en este período.</td></tr>` : filas.map(g => {
+                const d = { n: sedes.reduce((a, x) => a + (g[x]?.n || 0), 0), ventas: round2(sedes.reduce((a, x) => a + (g[x]?.ventas || 0), 0)) };
+                return `<tr><td class="py-2 px-3 whitespace-nowrap font-semibold">${g.label}</td>${sedes.map(x => bloque(g[x])).join('')}${consolidado ? bloque(d.n ? d : null) : ''}</tr>`;
+              }).join('')}
+            </tbody></table></div>
+        </div>`;
     }
 
     // ===== Consumo de colaboradores (supervisor y administrador): resumen y detalle =====
