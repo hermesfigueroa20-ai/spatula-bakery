@@ -231,8 +231,8 @@
       abtao: ['abtao', 'mermas'],
       portales: ['portales', 'mermas'],
       taller: ['taller'],
-      supervisor: ['abtao', 'portales', 'taller', 'mermas'],
-      admin: ['admin', 'abtao', 'portales', 'taller', 'mermas']
+      supervisor: ['abtao', 'portales', 'taller', 'mermas', 'consumos'],
+      admin: ['admin', 'abtao', 'portales', 'taller', 'mermas', 'consumos']
     };
 
     const DENOMINATIONS = [
@@ -665,6 +665,7 @@
         abtao: { label: 'Caja Abtao', sub: 'Cuadre Diario Sede Abtao', icon: 'fa-store' },
         portales: { label: 'Caja Portales', sub: 'Cuadre Diario Portales', icon: 'fa-shop' },
         taller: { label: 'Taller', sub: 'Plan Producción 7:00 AM', icon: 'fa-bread-slice' },
+        consumos: { label: 'Consumo Colaboradores', sub: 'Resumen y Detalle', icon: 'fa-user-clock' },
         mermas: { label: 'Mermas y Reclamos', sub: 'Descartes, Incidencias y Vales', icon: 'fa-triangle-exclamation' }
       };
 
@@ -731,6 +732,8 @@
         setTimeout(() => renderAdminCharts(), 50);
       } else if (view === 'taller') {
         container.innerHTML = renderTallerView();
+      } else if (view === 'consumos') {
+        container.innerHTML = renderConsumosView();
       } else if (view === 'mermas') {
         container.innerHTML = renderMermasReclamosView();
       }
@@ -4168,6 +4171,73 @@
         ${sub === 'auditoria' ? renderAdminAuditoriaTab() : ''}
         ${sub === 'personal' ? renderAdminPersonalTab() : ''}
       `;
+    }
+
+    // ===== Consumo de colaboradores (supervisor y administrador): resumen y detalle =====
+    function getConsumosData() {
+      const f = appState.consumosUI || (appState.consumosUI = { sede: '', colab: '' });
+      const out = [];
+      getFilteredDatesForAdmin().forEach(date => ['abtao', 'portales'].forEach(sede => {
+        if (f.sede && f.sede !== sede) return;
+        (appState.db.closings[sede]?.[date]?.consumosInternos || []).forEach(c => {
+          const colaborador = c.colaborador || 'SIN NOMBRE';
+          if (f.colab && f.colab !== colaborador) return;
+          out.push({ fecha: date, sede, colaborador, detalle: c.detalle || '', monto: parseFloat(c.monto) || 0 });
+        });
+      }));
+      return out.sort((a, b) => b.fecha.localeCompare(a.fecha) || a.sede.localeCompare(b.sede));
+    }
+    function renderConsumosView() {
+      const f = appState.consumosUI || (appState.consumosUI = { sede: '', colab: '' });
+      const rows = getConsumosData(), resumen = {};
+      rows.forEach(r => { const x = resumen[r.colaborador] || (resumen[r.colaborador] = { n: 0, total: 0 }); x.n++; x.total = round2(x.total + r.monto); });
+      const total = round2(rows.reduce((a, r) => a + r.monto, 0));
+      const nombres = [...new Set(appState.db.collaborators.concat(rows.map(r => r.colaborador)))].sort();
+      const inp = 'px-3 py-1.5 rounded-xl border border-stone-300 font-semibold text-stone-800';
+      const filtro = (lbl, ctl) => `<div><label class="block font-semibold text-stone-500 mb-1">${lbl}</label>${ctl}</div>`;
+      return `
+        <div class="bg-white rounded-2xl shadow-sm border border-spatula-200 p-4 sm:p-5 mb-6">
+          <div class="flex flex-wrap items-end gap-3 text-xs">
+            ${filtro('Mes', `<input type="month" value="${appState.adminFilter.month}" onchange="appState.adminFilter.month = this.value; appState.adminFilter.startDate=''; appState.adminFilter.endDate=''; renderApp();" class="${inp}" />`)}
+            ${filtro('Desde', `<input type="date" value="${appState.adminFilter.startDate}" onchange="appState.adminFilter.startDate = this.value; renderApp();" class="${inp}" />`)}
+            ${filtro('Hasta', `<input type="date" value="${appState.adminFilter.endDate}" onchange="appState.adminFilter.endDate = this.value; renderApp();" class="${inp}" />`)}
+            ${filtro('Sede', `<select onchange="appState.consumosUI.sede = this.value; renderApp();" class="${inp}"><option value="">Todas</option><option value="abtao" ${f.sede === 'abtao' ? 'selected' : ''}>Abtao</option><option value="portales" ${f.sede === 'portales' ? 'selected' : ''}>Portales</option></select>`)}
+            ${filtro('Colaborador', `<select onchange="appState.consumosUI.colab = this.value; renderApp();" class="${inp}"><option value="">Todos</option>${nombres.map(n => `<option value="${escapeHTML(n)}" ${f.colab === n ? 'selected' : ''}>${escapeHTML(n)}</option>`).join('')}</select>`)}
+            <button onclick="appState.adminFilter = { month: '', startDate: '', endDate: '' }; appState.consumosUI = { sede: '', colab: '' }; renderApp();" class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold">Mostrar todo el histórico</button>
+            <button onclick="exportConsumosExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold"><i class="fa-solid fa-file-excel"></i> Exportar Excel</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-5 bg-white rounded-2xl border border-spatula-200 p-5 shadow-2xs">
+            <h3 class="font-display font-bold text-base text-spatula-950 mb-1">Resumen por colaborador</h3>
+            <p class="text-xs text-stone-500 mb-4">Política: 90% descuento por planilla / 10% asumido por la empresa.</p>
+            <div class="overflow-x-auto"><table class="w-full text-left border-collapse text-xs">
+              <thead><tr class="bg-spatula-100 text-spatula-950 uppercase font-bold"><th class="py-2.5 px-3">Colaborador</th><th class="py-2.5 px-3 text-center">Reg.</th><th class="py-2.5 px-3 text-right">Total</th><th class="py-2.5 px-3 text-right">90% Planilla</th><th class="py-2.5 px-3 text-right">10% Empresa</th></tr></thead>
+              <tbody class="divide-y divide-stone-100">
+                ${rows.length === 0 ? '<tr><td colspan="5" class="py-6 text-center text-stone-400">No hay consumos en este período.</td></tr>' :
+                  Object.entries(resumen).sort((a, b) => b[1].total - a[1].total).map(([n, x]) => `<tr><td class="py-2.5 px-3 font-bold text-stone-800">${escapeHTML(n)}</td><td class="py-2.5 px-3 text-center">${x.n}</td><td class="py-2.5 px-3 text-right font-semibold">${formatMoney(x.total)}</td><td class="py-2.5 px-3 text-right font-bold text-spatula-800">${formatMoney(round2(x.total * 0.9))}</td><td class="py-2.5 px-3 text-right text-stone-500">${formatMoney(round2(x.total * 0.1))}</td></tr>`).join('') +
+                  `<tr class="bg-spatula-50 font-bold"><td class="py-2.5 px-3">TOTAL</td><td class="py-2.5 px-3 text-center">${rows.length}</td><td class="py-2.5 px-3 text-right">${formatMoney(total)}</td><td class="py-2.5 px-3 text-right">${formatMoney(round2(total * 0.9))}</td><td class="py-2.5 px-3 text-right">${formatMoney(round2(total * 0.1))}</td></tr>`}
+              </tbody></table></div>
+          </div>
+          <div class="lg:col-span-7 bg-white rounded-2xl border border-spatula-200 p-5 shadow-2xs">
+            <h3 class="font-display font-bold text-base text-spatula-950 mb-4">Detalle de consumos</h3>
+            <div class="overflow-x-auto max-h-[32rem] overflow-y-auto"><table class="w-full text-left border-collapse text-xs">
+              <thead class="sticky top-0"><tr class="bg-spatula-100 text-spatula-950 uppercase font-bold"><th class="py-2.5 px-3">Fecha</th><th class="py-2.5 px-3">Sede</th><th class="py-2.5 px-3">Colaborador</th><th class="py-2.5 px-3">Detalle</th><th class="py-2.5 px-3 text-right">Monto</th></tr></thead>
+              <tbody class="divide-y divide-stone-100">
+                ${rows.length === 0 ? '<tr><td colspan="5" class="py-6 text-center text-stone-400">Sin registros.</td></tr>' :
+                  rows.map(r => `<tr><td class="py-2 px-3 whitespace-nowrap">${r.fecha}</td><td class="py-2 px-3 capitalize">${r.sede}</td><td class="py-2 px-3 font-bold text-stone-800">${escapeHTML(r.colaborador)}</td><td class="py-2 px-3 text-stone-600">${escapeHTML(r.detalle)}</td><td class="py-2 px-3 text-right font-semibold">${formatMoney(r.monto)}</td></tr>`).join('')}
+              </tbody></table></div>
+          </div>
+        </div>`;
+    }
+    function exportConsumosExcel() {
+      const rows = getConsumosData();
+      if (!rows.length) return showToast('No hay consumos para exportar.', 'error');
+      const wb = XLSX.utils.book_new(), res = {};
+      rows.forEach(r => { const x = res[r.colaborador] || (res[r.colaborador] = { n: 0, t: 0 }); x.n++; x.t = round2(x.t + r.monto); });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Colaborador', 'Registros', 'Total', '90% Planilla', '10% Empresa'], ...Object.entries(res).map(([n, x]) => [n, x.n, x.t, round2(x.t * 0.9), round2(x.t * 0.1)])]), 'Resumen');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Fecha', 'Sede', 'Colaborador', 'Detalle', 'Monto'], ...rows.map(r => [r.fecha, r.sede, r.colaborador, r.detalle, r.monto])]), 'Detalle');
+      XLSX.writeFile(wb, `Consumo_Colaboradores_${getTodayISO()}.xlsx`);
     }
 
     function switchAdminSubTab(tab) {
